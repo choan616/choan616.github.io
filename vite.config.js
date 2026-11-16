@@ -5,9 +5,28 @@ import { readFileSync } from 'node:fs'
 
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8'))
 
+// iOS 는 손가락을 뗀 뒤에도 마지막에 건드린 요소에 :hover 를 남긴다.
+// 모든 :hover 규칙을 마우스가 있는 기기에서만 적용되게 감싼다 (decisions.md D35)
+const hoverOnly = () => ({
+  postcssPlugin: 'hover-only',
+  Rule(rule, { AtRule }) {
+    if (rule.parent?.type === 'atrule' && rule.parent.params === '(hover: hover)') return
+    const hover = rule.selectors.filter((s) => s.includes(':hover'))
+    if (!hover.length) return
+    const wrap = new AtRule({ name: 'media', params: '(hover: hover)' })
+    wrap.append(rule.clone({ selectors: hover }))
+    rule.after(wrap)
+    // hover 가 아닌 선택자가 섞인 규칙은 그 선택자만 남긴다
+    if (hover.length === rule.selectors.length) rule.remove()
+    else rule.selectors = rule.selectors.filter((s) => !hover.includes(s))
+  }
+})
+hoverOnly.postcss = true
+
 // https://vite.dev/config/
 export default defineConfig(({ command }) => {
   return {
+    css: { postcss: { plugins: [hoverOnly()] } },
     // 설정 화면에 표시해 새로고침 후 실제로 새 빌드가 적용됐는지 확인하는 용도 (src/constants.js)
     define: {
       __APP_VERSION__: JSON.stringify(version),
