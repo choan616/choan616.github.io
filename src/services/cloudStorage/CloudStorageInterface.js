@@ -4,6 +4,23 @@
  */
 // 추상 메서드는 구현체가 받을 인자를 시그니처로 보여주기만 하고 쓰지 않는다
 /* eslint-disable no-unused-vars */
+// 사진이 빠진 백업의 파일명에 붙인다. 목록에서 구분하고 정리할 때 가려내기 위해서다
+export const INCOMPLETE_SUFFIX = '_incomplete';
+
+/**
+ * 최신순 백업 목록에서 정리할 파일을 고릅니다.
+ * 남길 파일이 모두 사진이 빠진 백업이면, 가장 최근의 온전한 백업 하나는 지우지 않습니다.
+ * @param {Array<{name: string}>} files - 최신순 백업 목록
+ * @param {number} keepCount - 유지할 개수
+ * @returns {Array<{name: string}>} 삭제할 파일
+ */
+export function selectBackupsToDelete(files, keepCount) {
+  const isComplete = file => !file.name.includes(INCOMPLETE_SUFFIX);
+  const older = files.slice(keepCount);
+  const spared = files.slice(0, keepCount).some(isComplete) ? null : older.find(isComplete);
+  return older.filter(file => file !== spared);
+}
+
 export class CloudStorageInterface {
   /**
    * 클라우드 서비스 클라이언트 초기화
@@ -65,7 +82,7 @@ export class CloudStorageInterface {
   /**
    * 백업 파일 업로드
    * @param {Uint8Array} zipBytes - 업로드할 ZIP 파일 바이트
-   * @param {Object} metadata - 파일 메타데이터
+   * @param {Object} metadata - 파일 메타데이터 (missingImageCount 가 0 보다 크면 사진이 빠진 백업)
    * @param {Function} onProgress - 진행률 콜백 (0-100)
    * @returns {Promise<{file: Object, status: string}>}
    */

@@ -674,8 +674,10 @@ export async function updateLastBackupTime(userId) {
  * @param {object} [options] - 내보내기 옵션
  * @param {boolean} [options.includeImages=true] - 이미지 포함 여부
  * @param {boolean} [options.thumbnailsOnly=false] - 썸네일만 포함할지 여부
- * @returns {Promise<Uint8Array>} ZIP 파일 바이트. Blob 으로 만들면 iOS 가 다시 읽다가
+ * @returns {Promise<{zipBytes: Uint8Array, missingImageCount: number}>}
+ *   zipBytes: ZIP 파일 바이트. Blob 으로 만들면 iOS 가 다시 읽다가
  *   NotReadableError("The I/O read operation failed.")를 낼 수 있어 메모리의 바이트로 넘긴다
+ *   missingImageCount: 읽지 못해 ZIP 에서 빠진 사진 수. 0 이 아니면 온전한 백업이 아니다
  */
 export async function exportUserDataAsZip(userId, options = {}) {
   const { includeImages = true, thumbnailsOnly = false } = options;
@@ -706,6 +708,7 @@ export async function exportUserDataAsZip(userId, options = {}) {
   };
 
   const imageFolder = zip.folder('images');
+  let missingImageCount = 0;
 
   for (const entry of entries) {
     // 삭제된 엔트리의 경우 이미지는 내보내지 않음 (메타데이터만 전송)
@@ -752,7 +755,7 @@ export async function exportUserDataAsZip(userId, options = {}) {
               // Base64 데이터를 디코딩하여 바이너리 파일로 저장 (ZIP 옵션 base64: true 사용)
               imageFolder.file(imageFileName, base64Data, { base64: true });
             } else {
-              console.warn(`Skipping full image ${imageFileName}: Invalid blob data type`, typeof img.blob);
+              throw new Error(`Invalid full image data: ${imageFileName} (${typeof img.blob})`);
             }
           }
 
@@ -774,7 +777,7 @@ export async function exportUserDataAsZip(userId, options = {}) {
             if (base64Data) {
               imageFolder.file(thumbnailFileName, base64Data, { base64: true });
             } else {
-              console.warn(`Skipping thumbnail ${thumbnailFileName}: Invalid thumbnail data type`, typeof img.thumbnail);
+              throw new Error(`Invalid thumbnail data: ${thumbnailFileName} (${typeof img.thumbnail})`);
             }
           }
 
@@ -788,7 +791,8 @@ export async function exportUserDataAsZip(userId, options = {}) {
 
         } catch (err) {
           console.error(`Failed to process image ${img.id} for ZIP export:`, err);
-          // 실패한 이미지는 참조에서 제외하거나 에러 메시지 포함? 일단 스킵.
+          // 나머지 일기는 백업되어야 하므로 건너뛰되, 빠진 수를 세어 호출한 쪽이 알리게 한다
+          missingImageCount++;
         }
       }
     } else if (includeImages && entryImages.length === 0) {
@@ -809,7 +813,8 @@ export async function exportUserDataAsZip(userId, options = {}) {
   zip.file('data.json', JSON.stringify(dataJson, null, 2));
 
   // ZIP 바이트 생성
-  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+  const zipBytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+  return { zipBytes, missingImageCount };
 }
 
 /**
@@ -1231,7 +1236,7 @@ export async function getLocalDataSummary(userId, includeHash = true) {
   let contentHash = null;
   if (includeHash) {
     try {
-      const zipBytes = await exportUserDataAsZip(userId);
+      const { zipBytes } = await exportUserDataAsZip(userId);
       const hashBuffer = await crypto.subtle.digest('SHA-256', zipBytes);
       const hashArray = Array.from(new Uint8Array(hashBuffer));
       contentHash = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');

@@ -5,6 +5,7 @@ import { CloudStorageFactory } from '../services/cloudStorage/CloudStorageFactor
 // syncManager import removed to avoid circular dependency
 import { useSyncContext } from '../contexts/SyncContext';
 import { useToast } from '../hooks/useToast';
+import { formatMissingImages } from '../utils/syncErrorUtils';
 import { signInWithCloudProvider } from '../utils/cloudAuthUtils';
 import { getUser, exportUserDataAsZip, getLocalDataSummary, getLatestLocalTimestamp, importUserData, bulkAddEntries } from '../db/adapter';
 import './BackupPanel.css';
@@ -172,9 +173,9 @@ export function BackupPanel({ currentUser, onClose, onDataRestored, onAuthentica
       const localTimestamp = await getLatestLocalTimestamp(currentUser.userId);
 
       // 1. 데이터를 ZIP 파일로 압축
-      let zipBytes;
+      let zipBytes, missingImageCount;
       try {
-        zipBytes = await exportUserDataAsZip(currentUser.userId);
+        ({ zipBytes, missingImageCount } = await exportUserDataAsZip(currentUser.userId));
         console.log('백업 ZIP 파일 생성 완료. 크기:', zipBytes.byteLength);
 
         // 생성된 ZIP 파일이 너무 작으면 (유효하지 않은 ZIP 파일 가능성) 업로드 중단
@@ -198,6 +199,7 @@ export function BackupPanel({ currentUser, onClose, onDataRestored, onAuthentica
       const appProperties = {
         ...localSummary,
         contentHash,
+        missingImageCount,
       };
 
       // 3. 클라우드 저장소에 ZIP 파일과 메타데이터 업로드
@@ -209,7 +211,11 @@ export function BackupPanel({ currentUser, onClose, onDataRestored, onAuthentica
       );
 
       setBackupProgress(100);
-      showToast(`백업 완료: ${result.file.name}`, 'success');
+      if (missingImageCount > 0) {
+        showToast(formatMissingImages(missingImageCount), 'warning', 10000);
+      } else {
+        showToast(`백업 완료: ${result.file.name}`, 'success');
+      }
 
       // SyncManager에게 성공 알림 (SyncContext를 통해 전달)
       if (isUpToDateWithRemote) {
@@ -295,7 +301,7 @@ export function BackupPanel({ currentUser, onClose, onDataRestored, onAuthentica
 
   async function handleExportZip() {
     try {
-      const zipBytes = await exportUserDataAsZip(currentUser.userId);
+      const { zipBytes, missingImageCount } = await exportUserDataAsZip(currentUser.userId);
       const blob = new Blob([zipBytes], { type: 'application/zip' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -303,7 +309,11 @@ export function BackupPanel({ currentUser, onClose, onDataRestored, onAuthentica
       a.download = `diary_backup_${currentUser.email}_${new Date().toISOString().split('T')[0]}.zip`;
       a.click();
       URL.revokeObjectURL(url);
-      showToast('ZIP 파일로 내보내기 완료', 'success');
+      if (missingImageCount > 0) {
+        showToast(formatMissingImages(missingImageCount), 'warning', 10000);
+      } else {
+        showToast('ZIP 파일로 내보내기 완료', 'success');
+      }
     } catch (error) {
       console.error('내보내기 오류:', error);
       showToast('내보내기 실패', 'error');
