@@ -392,8 +392,8 @@ class SyncManager {
 
     return this.retryWithBackoff(async () => {
       try {
-        // 1. 로컬 데이터 요약 정보와 ZIP 바이트 가져오기
-        const localSummary = await getLocalDataSummary(this.userId);
+        // 1. 로컬 데이터 요약 정보와 ZIP 바이트 가져오기 (해시는 아래에서 이 ZIP 으로 구한다)
+        const localSummary = await getLocalDataSummary(this.userId, false);
         const snapshotBytes = await exportUserDataAsZip(this.userId);
         console.log(`[Push] 전체 데이터 스냅샷 생성 완료 (size: ${snapshotBytes.byteLength} bytes)`);
 
