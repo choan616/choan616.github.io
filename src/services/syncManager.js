@@ -9,6 +9,9 @@ class SyncManager {
     this.userId = null; // 현재 사용자 ID
     this.status = SyncStatus.IDLE;
     this.lastSyncTime = null;
+    // 마지막 동기화에 담긴 가장 최근 로컬 수정 시각. 업로드 중에 저장한 일기를 놓치지 않으려고
+    // 업로드 완료 시각(lastSyncTime)과 따로 둔다. 기록이 없으면 lastSyncTime 으로 비교한다
+    this.lastLocalSyncTime = null;
     this.remoteFileId = null; // 원격 파일 ID
     this.deviceId = getDeviceId(); // 이 기기의 고유 ID
     this.lastError = null;
@@ -42,6 +45,7 @@ class SyncManager {
     }
 
     this.lastSyncTime = metadata.lastSyncAt;
+    this.lastLocalSyncTime = metadata.lastLocalSyncAt || null;
     this.remoteFileId = metadata.remoteFileId;
     console.log('SyncManager initialized with metadata:', metadata);
 
@@ -165,6 +169,7 @@ class SyncManager {
    * 외부(BackupPanel)에서의 동기화(백업/복원) 성공을 알림
    * 상태를 SUCCESS로 변경하고 메타데이터를 업데이트합니다.
    * @param {Object} fileMetadata - 업데이트된 원격 파일 메타데이터
+   * @param {string|null} [fileMetadata.localTimestamp] - 백업에 담긴 가장 최근 로컬 수정 시각
    */
   async notifySyncSuccess(fileMetadata) {
     // fileMetadata는 { file, status } 형태의 객체일 수 있으므로 file 속성을 추출합니다.
@@ -172,7 +177,7 @@ class SyncManager {
     if (!file || !file.modifiedTime) return;
 
     try {
-      await this._applyMetadata(file);
+      await this._applyMetadata(file, fileMetadata.localTimestamp);
 
       this.setStatus(SyncStatus.SUCCESS);
       this.notifyListeners();
@@ -185,15 +190,19 @@ class SyncManager {
   /**
    * 동기화 메타데이터 업데이트 (내부 공통 헬퍼)
    * @param {{ id: string, modifiedTime: string }} file
+   * @param {string|null} [localTimestamp] - 동기화에 담긴 가장 최근 로컬 수정 시각 (없으면 원격 파일 시각)
    */
-  async _applyMetadata(file) {
+  async _applyMetadata(file, localTimestamp = null) {
     const newSyncTime = new Date(file.modifiedTime).toISOString();
+    const newLocalSyncTime = localTimestamp || newSyncTime;
     await updateSyncMetadata({
       lastSyncAt: newSyncTime,
       remoteFileId: file.id,
       lastSyncDeviceId: this.deviceId,
+      lastLocalSyncAt: newLocalSyncTime,
     });
     this.lastSyncTime = newSyncTime;
+    this.lastLocalSyncTime = newLocalSyncTime;
     this.remoteFileId = file.id;
   }
 
@@ -392,6 +401,9 @@ class SyncManager {
 
     return this.retryWithBackoff(async () => {
       try {
+        // 백업에 담길 마지막 수정 시각. ZIP 을 만들기 전에 재야 그 뒤의 저장이 다음 동기화에 잡힌다
+        const localTimestamp = await getLatestLocalTimestamp(this.userId);
+
         // 1. 로컬 데이터 요약 정보와 ZIP 바이트 가져오기 (해시는 아래에서 이 ZIP 으로 구한다)
         const localSummary = await getLocalDataSummary(this.userId, false);
         const snapshotBytes = await exportUserDataAsZip(this.userId);
@@ -416,7 +428,7 @@ class SyncManager {
 
         const result = await service.uploadBackup(snapshotBytes, appProperties, () => { }); // Provide an empty progress callback
         console.log('Push 동기화 완료');
-        return result; // { file, status } 객체 전체를 반환하도록 수정
+        return { ...result, localTimestamp }; // { file, status } 에 백업에 담긴 수정 시각을 더해 반환
       } catch (error) {
         console.error('Push 동기화 실패:', error);
         throw error;
@@ -525,12 +537,13 @@ class SyncManager {
       const remoteModifiedTime = remoteMetadata ? new Date(remoteMetadata.modifiedTime).getTime() : 0;
       const localModifiedTime = latestLocalTimestamp ? new Date(latestLocalTimestamp).getTime() : 0;
       const lastSyncTimestamp = this.lastSyncTime ? new Date(this.lastSyncTime).getTime() : 0;
+      const lastLocalSyncTimestamp = this.lastLocalSyncTime ? new Date(this.lastLocalSyncTime).getTime() : lastSyncTimestamp;
 
       console.log(`[Sync Check] Remote: ${new Date(remoteModifiedTime).toISOString()}, Local: ${new Date(localModifiedTime).toISOString()}, LastSync: ${new Date(lastSyncTimestamp).toISOString()}`);
 
       // 2. 동기화 방향 결정
       const isRemoteNewer = remoteModifiedTime > lastSyncTimestamp;
-      const isLocalNewer = localModifiedTime > lastSyncTimestamp;
+      const isLocalNewer = localModifiedTime > lastLocalSyncTimestamp;
 
       // [수정] 최초 동기화 시나리오 (양쪽 모두 데이터가 없는 경우)
       if (remoteModifiedTime === 0 && localModifiedTime === 0) {
@@ -641,7 +654,7 @@ class SyncManager {
     if (uploadedFile?.file?.modifiedTime && !uploadedFile.skipped) {
       console.log('Local changes pushed successfully.');
 
-      await this._applyMetadata(uploadedFile.file);
+      await this._applyMetadata(uploadedFile.file, uploadedFile.localTimestamp);
     }
   }
 

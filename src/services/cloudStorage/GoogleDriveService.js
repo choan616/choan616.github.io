@@ -477,7 +477,8 @@ class GoogleDriveService extends CloudStorageInterface {
       appProperties: finalAppProperties,
     };
 
-    const path = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
+    // fields 를 적지 않으면 응답에 modifiedTime 이 없어 마지막 동기화 시각을 갱신할 수 없다
+    const path = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,createdTime,modifiedTime';
     const method = 'POST';
 
     const { body, contentType } = buildMultipartBody(metadata, uploadBytes);
