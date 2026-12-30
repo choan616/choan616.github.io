@@ -146,9 +146,10 @@ class SyncManager {
 
   /**
    * 모든 리스너에게 상태 변경 알림
+   * @param {Object} [extra] - 이번 알림에만 덧붙일 값
    */
-  notifyListeners() {
-    const state = this.getState();
+  notifyListeners(extra = {}) {
+    const state = { ...this.getState(), ...extra };
     this.listeners.forEach(listener => listener(state));
   }
 
@@ -406,7 +407,7 @@ class SyncManager {
 
         // 1. 로컬 데이터 요약 정보와 ZIP 바이트 가져오기 (해시는 아래에서 이 ZIP 으로 구한다)
         const localSummary = await getLocalDataSummary(this.userId, false);
-        const snapshotBytes = await exportUserDataAsZip(this.userId);
+        const { zipBytes: snapshotBytes, missingImageCount } = await exportUserDataAsZip(this.userId);
         console.log(`[Push] 전체 데이터 스냅샷 생성 완료 (size: ${snapshotBytes.byteLength} bytes)`);
 
         // 생성된 ZIP 파일이 너무 작으면 (유효하지 않은 ZIP 파일 가능성) 업로드 중단
@@ -424,11 +425,12 @@ class SyncManager {
         const appProperties = {
           ...localSummary, // entryCount, imageCount
           contentHash,
+          missingImageCount,
         };
 
         const result = await service.uploadBackup(snapshotBytes, appProperties, () => { }); // Provide an empty progress callback
         console.log('Push 동기화 완료');
-        return { ...result, localTimestamp }; // { file, status } 에 백업에 담긴 수정 시각을 더해 반환
+        return { ...result, localTimestamp, missingImageCount }; // { file, status } 에 백업에 담긴 수정 시각과 빠진 사진 수를 더해 반환
       } catch (error) {
         console.error('Push 동기화 실패:', error);
         throw error;
@@ -655,6 +657,11 @@ class SyncManager {
       console.log('Local changes pushed successfully.');
 
       await this._applyMetadata(uploadedFile.file, uploadedFile.localTimestamp);
+
+      // 사진이 빠진 백업이면 한 번 알린다 (상태로 남기면 다른 알림 때마다 되풀이된다)
+      if (uploadedFile.missingImageCount > 0) {
+        this.notifyListeners({ missingImageCount: uploadedFile.missingImageCount });
+      }
     }
   }
 

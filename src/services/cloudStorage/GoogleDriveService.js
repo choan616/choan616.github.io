@@ -2,7 +2,7 @@
  * Google Drive 동기화 서비스
  * Google Identity Services (GIS) 및 Google Drive API v3 사용
  */
-import { CloudStorageInterface } from './CloudStorageInterface';
+import { CloudStorageInterface, INCOMPLETE_SUFFIX, selectBackupsToDelete } from './CloudStorageInterface';
 import { encryptData, decryptData } from '../../utils/crypto';
 
 // 환경 변수에서 Google API 자격증명 로드
@@ -468,7 +468,8 @@ class GoogleDriveService extends CloudStorageInterface {
       }
     }
 
-    const fileName = `${BACKUP_FILE_PREFIX}${timestamp}.${fileExtension}`;
+    const suffix = appProperties.missingImageCount > 0 ? INCOMPLETE_SUFFIX : '';
+    const fileName = `${BACKUP_FILE_PREFIX}${timestamp}${suffix}.${fileExtension}`;
 
     const metadata = {
       name: fileName,
@@ -693,10 +694,8 @@ class GoogleDriveService extends CloudStorageInterface {
   async deleteOldBackups() {
     try {
       const files = await this.listBackupFiles();
-      if (files.length > MAX_BACKUPS_TO_KEEP) {
-        // 최신순으로 정렬되어 있으므로, 유지할 개수 이후의 파일들이 삭제 대상
-        const filesToDelete = files.slice(MAX_BACKUPS_TO_KEEP);
-
+      const filesToDelete = selectBackupsToDelete(files, MAX_BACKUPS_TO_KEEP);
+      if (filesToDelete.length > 0) {
         console.log(`자동 정리: ${filesToDelete.length}개의 오래된 백업을 삭제합니다.`);
 
         await Promise.all(filesToDelete.map(file => this.deleteBackupFile(file.id)));

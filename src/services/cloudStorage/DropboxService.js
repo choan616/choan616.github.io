@@ -2,7 +2,7 @@
  * Dropbox 클라우드 저장소 서비스
  * OAuth 2.0 PKCE 및 Dropbox API v2 사용
  */
-import { CloudStorageInterface } from './CloudStorageInterface';
+import { CloudStorageInterface, INCOMPLETE_SUFFIX, selectBackupsToDelete } from './CloudStorageInterface';
 import { encryptData, decryptData } from '../../utils/crypto';
 
 // 환경 변수에서 Dropbox API 자격증명 로드
@@ -418,7 +418,8 @@ class DropboxService extends CloudStorageInterface {
     }
 
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const fileName = `${BACKUP_FILE_PREFIX}${timestamp}.${fileExtension}`;
+    const suffix = metadata?.missingImageCount > 0 ? INCOMPLETE_SUFFIX : '';
+    const fileName = `${BACKUP_FILE_PREFIX}${timestamp}${suffix}.${fileExtension}`;
     const filePath = `${BACKUP_FOLDER}/${fileName}`;
 
     return new Promise((resolve, reject) => {
@@ -551,11 +552,8 @@ class DropboxService extends CloudStorageInterface {
   async deleteOldBackups() {
     try {
       const files = await this.listBackupFiles();
-      if (files.length > MAX_BACKUPS_TO_KEEP) {
-        const filesToDelete = files.slice(MAX_BACKUPS_TO_KEEP);
-        for (const file of filesToDelete) {
-          await this.deleteBackup(file.id);
-        }
+      for (const file of selectBackupsToDelete(files, MAX_BACKUPS_TO_KEEP)) {
+        await this.deleteBackup(file.id);
       }
     } catch (error) {
       console.error('Dropbox: 오래된 백업 삭제 실패:', error);

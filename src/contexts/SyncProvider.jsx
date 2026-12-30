@@ -3,7 +3,7 @@ import { syncManager } from '../services/syncManager';
 import { SyncContext } from './SyncContext';
 import { useToast } from '../hooks/useToast';
 import { SyncStatus } from '../constants';
-import { formatSyncError } from '../utils/syncErrorUtils';
+import { formatSyncError, formatMissingImages } from '../utils/syncErrorUtils';
 import { ConflictResolutionModal } from '../components/ConflictResolutionModal';
 
 /**
@@ -24,6 +24,11 @@ export function SyncProvider({ children }) {
       // 자동 동기화 중 오류가 발생했을 때 사용자에게 알림
       if (newState.status === SyncStatus.ERROR && newState.lastError) {
         showToast(`자동 동기화 실패: ${formatSyncError(newState.lastError)}`, 'error');
+      }
+
+      // 백업은 되었지만 읽지 못한 사진이 빠졌을 때 알림
+      if (newState.missingImageCount > 0) {
+        showToast(formatMissingImages(newState.missingImageCount), 'warning', 10000);
       }
     };
 
