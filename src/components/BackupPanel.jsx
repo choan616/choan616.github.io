@@ -6,7 +6,7 @@ import { CloudStorageFactory } from '../services/cloudStorage/CloudStorageFactor
 import { useSyncContext } from '../contexts/SyncContext';
 import { useToast } from '../hooks/useToast';
 import { signInWithCloudProvider } from '../utils/cloudAuthUtils';
-import { getUser, exportUserDataAsZip, getLocalDataSummary, importUserData, bulkAddEntries } from '../db/adapter';
+import { getUser, exportUserDataAsZip, getLocalDataSummary, getLatestLocalTimestamp, importUserData, bulkAddEntries } from '../db/adapter';
 import './BackupPanel.css';
 import './ConflictResolutionModal.css';
 import { SyncStatus } from '../constants';
@@ -163,6 +163,14 @@ export function BackupPanel({ currentUser, onClose, onDataRestored, onAuthentica
 
       showToast('백업을 시작합니다...', 'info');
 
+      // 다른 기기가 올린, 아직 받지 않은 백업이 있는지 미리 본다. 있으면 이번 백업으로 동기화 시각을
+      // 당기지 않는다. 당기면 그 백업을 영영 받지 않게 된다 (확인에 실패해도 백업은 계속한다)
+      const remoteBefore = await cloudService.getSyncFileMetadata().catch(() => undefined);
+      const isUpToDateWithRemote = remoteBefore === null
+        || (!!remoteBefore && !!lastSyncTime && new Date(remoteBefore.modifiedTime) <= new Date(lastSyncTime));
+      // ZIP 을 만들기 전에 재야 그 뒤에 저장한 일기가 다음 동기화에 잡힌다
+      const localTimestamp = await getLatestLocalTimestamp(currentUser.userId);
+
       // 1. 데이터를 ZIP 파일로 압축
       let zipBytes;
       try {
@@ -204,7 +212,9 @@ export function BackupPanel({ currentUser, onClose, onDataRestored, onAuthentica
       showToast(`백업 완료: ${result.file.name}`, 'success');
 
       // SyncManager에게 성공 알림 (SyncContext를 통해 전달)
-      await notifySyncSuccess(result);
+      if (isUpToDateWithRemote) {
+        await notifySyncSuccess({ ...result, localTimestamp });
+      }
 
       // 파일 목록 새로고침
       await loadBackupFiles();

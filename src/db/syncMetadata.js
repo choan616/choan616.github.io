@@ -58,13 +58,15 @@ export const getSyncMetadata = async () => {
  * @param {string} [data.lastSyncAt] - 마지막 동기화 시간 (ISO 문자열)
  * @param {string} [data.remoteFileId] - 원격 파일 ID
  * @param {string} [data.lastSyncDeviceId] - 마지막 동기화 기기 ID
+ * @param {string} [data.lastLocalSyncAt] - 동기화에 담긴 가장 최근 로컬 수정 시각 (ISO 문자열)
  * @returns {Promise<number>}
  */
-export const updateSyncMetadata = async ({ lastSyncAt, remoteFileId, lastSyncDeviceId }) => {
+export const updateSyncMetadata = async ({ lastSyncAt, remoteFileId, lastSyncDeviceId, lastLocalSyncAt }) => {
   const updateData = {};
   if (lastSyncAt !== undefined) updateData.lastSyncAt = lastSyncAt;
   if (remoteFileId !== undefined) updateData.remoteFileId = remoteFileId;
   if (lastSyncDeviceId !== undefined) updateData.lastSyncDeviceId = lastSyncDeviceId;
+  if (lastLocalSyncAt !== undefined) updateData.lastLocalSyncAt = lastLocalSyncAt;
 
   if (Object.keys(updateData).length === 0) {
     return;
