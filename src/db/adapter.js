@@ -674,7 +674,8 @@ export async function updateLastBackupTime(userId) {
  * @param {object} [options] - 내보내기 옵션
  * @param {boolean} [options.includeImages=true] - 이미지 포함 여부
  * @param {boolean} [options.thumbnailsOnly=false] - 썸네일만 포함할지 여부
- * @returns {Promise<Blob>} ZIP 파일 Blob
+ * @returns {Promise<Uint8Array>} ZIP 파일 바이트. Blob 으로 만들면 iOS 가 다시 읽다가
+ *   NotReadableError("The I/O read operation failed.")를 낼 수 있어 메모리의 바이트로 넘긴다
  */
 export async function exportUserDataAsZip(userId, options = {}) {
   const { includeImages = true, thumbnailsOnly = false } = options;
@@ -807,8 +808,8 @@ export async function exportUserDataAsZip(userId, options = {}) {
   // 최종 JSON 데이터를 ZIP에 추가
   zip.file('data.json', JSON.stringify(dataJson, null, 2));
 
-  // ZIP Blob 생성
-  return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+  // ZIP 바이트 생성
+  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }
 
 /**
@@ -1230,9 +1231,8 @@ export async function getLocalDataSummary(userId, includeHash = true) {
   let contentHash = null;
   if (includeHash) {
     try {
-      const zipBlob = await exportUserDataAsZip(userId);
-      const buffer = await zipBlob.arrayBuffer();
-      const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
+      const zipBytes = await exportUserDataAsZip(userId);
+      const hashBuffer = await crypto.subtle.digest('SHA-256', zipBytes);
       const hashArray = Array.from(new Uint8Array(hashBuffer));
       contentHash = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
     } catch (error) {

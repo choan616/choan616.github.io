@@ -64,12 +64,12 @@ export class CloudStorageInterface {
 
   /**
    * 백업 파일 업로드
-   * @param {Blob} zipBlob - 업로드할 ZIP 파일
+   * @param {Uint8Array} zipBytes - 업로드할 ZIP 파일 바이트
    * @param {Object} metadata - 파일 메타데이터
    * @param {Function} onProgress - 진행률 콜백 (0-100)
    * @returns {Promise<{file: Object, status: string}>}
    */
-  async uploadBackup(zipBlob, metadata, onProgress) {
+  async uploadBackup(zipBytes, metadata, onProgress) {
     throw new Error('uploadBackup() must be implemented');
   }
 
