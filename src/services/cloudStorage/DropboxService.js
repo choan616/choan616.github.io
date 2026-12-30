@@ -396,22 +396,20 @@ class DropboxService extends CloudStorageInterface {
   /**
    * 백업 파일 업로드 (암호화 지원)
    */
-  async uploadBackup(zipBlob, metadata, onProgress) {
+  async uploadBackup(zipBytes, metadata, onProgress) {
     if (!this.isAuthenticated) {
       throw new Error('로그인이 필요합니다.');
     }
 
     await this.createFolderIfNotExists();
 
-    let uploadBlob = zipBlob;
+    let uploadBytes = zipBytes;
     let fileExtension = 'zip';
 
     // 암호화 지원
     if (this.encryptionPassword) {
       try {
-        const arrayBuffer = await zipBlob.arrayBuffer();
-        const encryptedBuffer = await encryptData(arrayBuffer, this.encryptionPassword);
-        uploadBlob = new Blob([encryptedBuffer], { type: 'application/octet-stream' });
+        uploadBytes = new Uint8Array(await encryptData(zipBytes, this.encryptionPassword));
         fileExtension = 'enc';
         console.log('Dropbox: 데이터가 암호화되어 업로드됩니다.');
       } catch (err) {
@@ -462,7 +460,7 @@ class DropboxService extends CloudStorageInterface {
       };
 
       xhr.onerror = () => reject(new Error('네트워크 오류로 업로드에 실패했습니다.'));
-      xhr.send(uploadBlob);
+      xhr.send(uploadBytes);
     });
   }
 

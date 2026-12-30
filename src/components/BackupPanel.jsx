@@ -164,13 +164,13 @@ export function BackupPanel({ currentUser, onClose, onDataRestored, onAuthentica
       showToast('백업을 시작합니다...', 'info');
 
       // 1. 데이터를 ZIP 파일로 압축
-      let zipBlob;
+      let zipBytes;
       try {
-        zipBlob = await exportUserDataAsZip(currentUser.userId);
-        console.log('백업 ZIP 파일 생성 완료. 크기:', zipBlob.size);
+        zipBytes = await exportUserDataAsZip(currentUser.userId);
+        console.log('백업 ZIP 파일 생성 완료. 크기:', zipBytes.byteLength);
 
         // 생성된 ZIP 파일이 너무 작으면 (유효하지 않은 ZIP 파일 가능성) 업로드 중단
-        if (zipBlob.size < 22) { // 22바이트는 비어있는 ZIP 파일의 최소 크기
+        if (zipBytes.byteLength < 22) { // 22바이트는 비어있는 ZIP 파일의 최소 크기
           showToast('백업할 데이터가 없습니다.', 'info');
           setIsLoading(false);
           return;
@@ -182,8 +182,7 @@ export function BackupPanel({ currentUser, onClose, onDataRestored, onAuthentica
 
       // 2. 요약 정보 및 해시 생성 (syncManager.js와 동일한 로직)
       const localSummary = await getLocalDataSummary(currentUser.userId);
-      const buffer = await zipBlob.arrayBuffer();
-      const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
+      const hashBuffer = await crypto.subtle.digest('SHA-256', zipBytes);
       const hashArray = Array.from(new Uint8Array(hashBuffer));
       const contentHash = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
 
@@ -194,7 +193,7 @@ export function BackupPanel({ currentUser, onClose, onDataRestored, onAuthentica
 
       // 3. 클라우드 저장소에 ZIP 파일과 메타데이터 업로드
       const result = await cloudService.uploadBackup(
-        zipBlob,
+        zipBytes,
         appProperties,
         // 진행률은 줄어들지 않게 한다 (겹친 콜백이 와도 오르내리지 않도록)
         (percent) => setBackupProgress(prev => Math.max(prev, percent))
@@ -285,7 +284,8 @@ export function BackupPanel({ currentUser, onClose, onDataRestored, onAuthentica
 
   async function handleExportZip() {
     try {
-      const blob = await exportUserDataAsZip(currentUser.userId);
+      const zipBytes = await exportUserDataAsZip(currentUser.userId);
+      const blob = new Blob([zipBytes], { type: 'application/zip' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;

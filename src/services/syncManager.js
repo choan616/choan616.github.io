@@ -392,20 +392,19 @@ class SyncManager {
 
     return this.retryWithBackoff(async () => {
       try {
-        // 1. 로컬 데이터 요약 정보와 ZIP Blob을 동시에 가져오기
+        // 1. 로컬 데이터 요약 정보와 ZIP 바이트 가져오기
         const localSummary = await getLocalDataSummary(this.userId);
-        const snapshotBlob = await exportUserDataAsZip(this.userId);
-        console.log(`[Push] 전체 데이터 스냅샷 생성 완료 (size: ${snapshotBlob.size} bytes)`);
+        const snapshotBytes = await exportUserDataAsZip(this.userId);
+        console.log(`[Push] 전체 데이터 스냅샷 생성 완료 (size: ${snapshotBytes.byteLength} bytes)`);
 
         // 생성된 ZIP 파일이 너무 작으면 (유효하지 않은 ZIP 파일 가능성) 업로드 중단
-        if (snapshotBlob.size < 22) { // 22바이트는 비어있는 ZIP 파일의 최소 크기
+        if (snapshotBytes.byteLength < 22) { // 22바이트는 비어있는 ZIP 파일의 최소 크기
           console.log('[Push] 백업할 데이터가 없어 업로드를 건너뜁니다.');
           return { skipped: true };
         }
 
         // 2. 파일 내용의 해시 계산 (버전 비교용)
-        const buffer = await snapshotBlob.arrayBuffer();
-        const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
+        const hashBuffer = await crypto.subtle.digest('SHA-256', snapshotBytes);
         const hashArray = Array.from(new Uint8Array(hashBuffer));
         const contentHash = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
 
@@ -415,7 +414,7 @@ class SyncManager {
           contentHash,
         };
 
-        const result = await service.uploadBackup(snapshotBlob, appProperties, () => { }); // Provide an empty progress callback
+        const result = await service.uploadBackup(snapshotBytes, appProperties, () => { }); // Provide an empty progress callback
         console.log('Push 동기화 완료');
         return result; // { file, status } 객체 전체를 반환하도록 수정
       } catch (error) {

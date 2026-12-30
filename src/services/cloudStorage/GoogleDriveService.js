@@ -17,6 +17,30 @@ const FOLDER_NAME = 'MmtmBackup';
 const BACKUP_FILE_PREFIX = 'Mmtm_backup_';
 const MAX_BACKUPS_TO_KEEP = 20; // 유지할 최대 백업 개수
 
+/**
+ * Drive multipart 업로드 본문을 바이트로 만듭니다 (메타데이터 → 파일 순서의 multipart/related).
+ * FormData + Blob 으로 보내면 브라우저가 Blob 을 다시 읽어야 해서, iOS 에서 읽기에 실패할 수 있습니다.
+ * @param {Object} metadata - 파일 메타데이터 (mimeType 포함)
+ * @param {Uint8Array} fileBytes - 파일 내용
+ * @returns {{ body: Uint8Array, contentType: string }}
+ */
+function buildMultipartBody(metadata, fileBytes) {
+  const boundary = `mmtm_${crypto.randomUUID()}`;
+  const encoder = new TextEncoder();
+  const head = encoder.encode(
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\nContent-Type: ${metadata.mimeType}\r\n\r\n`
+  );
+  const tail = encoder.encode(`\r\n--${boundary}--`);
+
+  const body = new Uint8Array(head.length + fileBytes.length + tail.length);
+  body.set(head, 0);
+  body.set(fileBytes, head.length);
+  body.set(tail, head.length + fileBytes.length);
+
+  return { body, contentType: `multipart/related; boundary=${boundary}` };
+}
+
 class GoogleDriveService extends CloudStorageInterface {
   constructor() {
     super();
@@ -410,12 +434,12 @@ class GoogleDriveService extends CloudStorageInterface {
 
   /**
    * 새 백업 파일을 Google Drive에 업로드합니다.
-   * @param {Blob} zipBlob - 업로드할 파일 Blob
+   * @param {Uint8Array} zipBytes - 업로드할 파일 바이트
    * @param {Object} appProperties - 파일에 저장할 메타데이터 (버전 정보 등)
    * @param {function(number): void} onProgress - 진행률 콜백 (0-100)
    * @returns {Promise<{file: Object, status: string}>} 업로드 결과 (updated, skipped, created)
    */
-  async syncToGoogleDrive(zipBlob, appProperties = {}, onProgress = null) {
+  async syncToGoogleDrive(zipBytes, appProperties = {}, onProgress = null) {
     await this.initClient();
     if (!this.isAuthenticated) {
       throw new Error('로그인이 필요합니다.');
@@ -427,17 +451,14 @@ class GoogleDriveService extends CloudStorageInterface {
 
     const now = new Date();
     const timestamp = now.toISOString().replace(/[:.]/g, '-');
-    let uploadBlob = zipBlob;
+    let uploadBytes = zipBytes;
     let finalAppProperties = { ...appProperties };
     let fileExtension = 'zip';
 
     // 암호화가 활성화된 경우
     if (this.encryptionPassword) {
       try {
-        // Blob -> ArrayBuffer
-        const arrayBuffer = await zipBlob.arrayBuffer();
-        const encryptedBuffer = await encryptData(arrayBuffer, this.encryptionPassword);
-        uploadBlob = new Blob([encryptedBuffer], { type: 'application/octet-stream' });
+        uploadBytes = new Uint8Array(await encryptData(zipBytes, this.encryptionPassword));
 
         finalAppProperties.isEncrypted = 'true';
         fileExtension = 'enc';
@@ -459,9 +480,7 @@ class GoogleDriveService extends CloudStorageInterface {
     const path = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
     const method = 'POST';
 
-    const form = new FormData();
-    form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
-    form.append('file', uploadBlob, fileName);
+    const { body, contentType } = buildMultipartBody(metadata, uploadBytes);
 
     // XHR 은 업로드 진행률(onProgress)을 받기 위해 쓴다. 비동기 준비는 위에서 끝내고
     // 콜백만 Promise 로 감싼다
@@ -470,6 +489,7 @@ class GoogleDriveService extends CloudStorageInterface {
         const xhr = new XMLHttpRequest();
         xhr.open(method, path);
         xhr.setRequestHeader('Authorization', `Bearer ${this.accessToken}`);
+        xhr.setRequestHeader('Content-Type', contentType);
 
         xhr.upload.onprogress = (event) => {
           if (event.lengthComputable && onProgress) {
@@ -497,7 +517,7 @@ class GoogleDriveService extends CloudStorageInterface {
           reject(new Error('네트워크 오류로 업로드에 실패했습니다.'));
         };
 
-        xhr.send(form);
+        xhr.send(body);
       } catch (error) {
         reject(error);
       }
@@ -718,8 +738,8 @@ class GoogleDriveService extends CloudStorageInterface {
   }
 
   // CloudStorageInterface 준수를 위한 메서드 별칭
-  async uploadBackup(zipBlob, metadata, onProgress) {
-    return this.syncToGoogleDrive(zipBlob, metadata, onProgress);
+  async uploadBackup(zipBytes, metadata, onProgress) {
+    return this.syncToGoogleDrive(zipBytes, metadata, onProgress);
   }
 
   async downloadBackup(fileId, onProgress) {
