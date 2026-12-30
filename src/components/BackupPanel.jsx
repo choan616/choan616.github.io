@@ -181,7 +181,8 @@ export function BackupPanel({ currentUser, onClose, onDataRestored, onAuthentica
       }
 
       // 2. 요약 정보 및 해시 생성 (syncManager.js와 동일한 로직)
-      const localSummary = await getLocalDataSummary(currentUser.userId);
+      // 해시는 아래에서 이 ZIP 으로 구하므로 요약 쪽에서 ZIP 을 한 번 더 만들지 않게 한다
+      const localSummary = await getLocalDataSummary(currentUser.userId, false);
       const hashBuffer = await crypto.subtle.digest('SHA-256', zipBytes);
       const hashArray = Array.from(new Uint8Array(hashBuffer));
       const contentHash = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
